@@ -1,0 +1,33 @@
+cff-version: 1.2.0
+message: "Se você usar este código, cite-o como abaixo."
+title: "Mapas de estabilidade e ressonância 11:5 do sistema Proxima Centauri"
+type: software
+authors:
+  - alias: "LeonardoBinda1"
+repository-code: "https://github.com/LeonardoBinda1/TCC-Mapas-de-Estabilidade-e-ressonancias"
+license: MIT
+version: "1.0.0"
+date-released: "2026-12-18"
+abstract: >-
+  Código em Python (REBOUND, WHFast e MEGNO) do Trabalho de Conclusão de Curso em Física
+  (UFES) sobre a estabilidade dinâmica do sistema Proxima Centauri: reprodução do mapa
+  e_d x e_b de Livesey, Barnes e Deitrick (2024), efeito do passo de integração e
+  identificação da ressonância de movimentos médios 11:5.
+keywords:
+  - Proxima Centauri
+  - estabilidade orbital
+  - MEGNO
+  - ressonância de movimentos médios
+  - REBOUND
+references:
+  - type: article
+    authors:
+      - family-names: Livesey
+        given-names: J. R.
+      - family-names: Barnes
+        given-names: R.
+      - family-names: Deitrick
+        given-names: R.
+    title: "Orbital stability and secular dynamics of the Proxima Centauri planetary system"
+    year: 2024
+    notes: "arXiv:2401.08773"

@@ -1,0 +1,12 @@
+# Versão do REBOUND usada pelos autores do artigo de referência e neste trabalho.
+rebound==3.28.3
+numpy>=1.24
+matplotlib>=3.7
+
+# Para abrir e executar os cadernos.
+jupyterlab>=4.0
+nbconvert>=7.0
+ipykernel>=6.0
+
+# Opcional: só o caderno 1 usa, para conferir a extração da figura publicada a partir do PDF do artigo.
+# pymupdf

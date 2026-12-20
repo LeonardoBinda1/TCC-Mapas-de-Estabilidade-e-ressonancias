@@ -1,0 +1,13 @@
+name: proxima
+channels:
+  - conda-forge
+dependencies:
+  - python=3.11
+  - numpy>=1.24
+  - matplotlib>=3.7
+  - jupyterlab>=4.0
+  - nbconvert>=7.0
+  - ipykernel
+  - pip
+  - pip:
+      - rebound==3.28.3

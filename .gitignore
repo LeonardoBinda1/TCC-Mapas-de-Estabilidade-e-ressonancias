@@ -1,0 +1,35 @@
+# Resultados das simulações (grandes e reproduzíveis)
+resultados_proxima/
+*.csv
+!data/exemplo/*.csv
+
+# Python
+__pycache__/
+*.py[cod]
+venv/
+.venv/
+.ipynb_checkpoints/
+*.egg-info/
+
+# Arquivos de simulação do REBOUND
+*.bin
+
+# LaTeX
+*.aux
+*.log
+*.out
+*.toc
+*.lof
+*.lot
+*.synctex.gz
+*.bbl
+*.blg
+
+# Sistema e editores
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
+
+# PDF de terceiros (não redistribuir)
+2401.08773v1.pdf

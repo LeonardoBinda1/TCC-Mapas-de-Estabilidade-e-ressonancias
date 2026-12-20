@@ -1,0 +1,203 @@
+\setlength{\emergencystretch}{3em}
+\renewcommand{\lstlistingname}{Código}
+
+\chapter{Código Computacional da Simulação de Estabilidade e Ressonância 11:5}
+\label{ap:codigo}
+
+O código foi desenvolvido em Python com a biblioteca \textbf{REBOUND} (versão \texttt{3.28.3}, integrador simplético \texttt{WHFast}) e está organizado em cadernos \textit{Jupyter}, disponíveis no repositório do trabalho (\url{https://github.com/LeonardoBinda1/TCC-Mapas-de-Estabilidade-e-ressonancias}). Os trechos a seguir são as funções centrais dos cadernos, sem as mensagens de progresso.
+
+\section{Constantes, massas e grade de condições iniciais}
+
+As unidades são as do REBOUND ($G = 1$, massas em $M_\odot$, distâncias em $\mathrm{ua}$), e os tempos são medidos em períodos orbitais de Proxima b. As massas verdadeiras são $m = (m\sin i)/\sin i$ com $i = 133$. A função \texttt{massas\_planetas} avalia o seno em radianos (\texttt{'codigo\_autores'}: $m_d = 0{,}299\,M_\oplus$, $m_b = 1{,}231\,M_\oplus$) ou em graus (\texttt{'tabela\_artigo'}: $0{,}356\,M_\oplus$, $1{,}463\,M_\oplus$). A grade tem $100 \times 91 = 9100$ pontos, e cada ponto $(i, j)$ recebe a semente $1000\,i + j + 1$ para o vetor de desvio do MEGNO, o que torna $\langle Y \rangle$ reprodutível. Os parâmetros usados nas funções seguintes são definidos no Código~\ref{lst:cfg}.
+
+\begin{lstlisting}[label={lst:cfg},caption={Parâmetros de configuração.}]
+import numpy as np, rebound, csv, os, multiprocessing as mp
+
+P_RES, Q_RES = 11, 5                # ressonancia p:q
+ORDEM = P_RES - Q_RES               # ordem da ressonancia (6)
+MASSAS = 'codigo_autores'           # ou 'tabela_artigo'
+M_D, M_B = massas_planetas(MASSAS)
+PASSO = 'pericentro'                # ou 'artigo'
+N_ORB = 1e4                         # duracao, em orbitas de Proxima b
+AMOSTRA_RES = 1                     # intervalo de leitura dos angulos, em orbitas de b
+ANOMALIA_MEDIA_B = None             # None: f = 0 (pericentro) para d e b
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Constantes físicas, massas dos planetas e grade de condições iniciais.}]
+M_TERRA = 3.003489348850793e-06
+M_ESTRELA = 0.12
+A_D, A_B = 0.029, 0.049
+MSINI_D, MSINI_B = 0.26, 1.07
+def massas_planetas(opcao):
+    if opcao == 'codigo_autores':
+        s = np.sin(133.)
+    elif opcao == 'tabela_artigo':
+        s = np.sin(np.radians(133.))
+    else:
+        raise ValueError("MASSAS deve ser 'codigo_autores' ou 'tabela_artigo'")
+    return MSINI_D * M_TERRA / s, MSINI_B * M_TERRA / s
+# Grade de condicoes iniciais (e_d x e_b) e semente fixa do MEGNO
+E_D_TODOS = np.linspace(0.009, 0.9, 100)
+E_B_TODOS = np.linspace(0.0, 0.9, 91)
+def semente(i, j):
+    return 1 + 1000 * i + j
+\end{lstlisting}
+
+\section{Passo de integração e rotina de simulação}
+
+O passo do \texttt{WHFast} pode ser $0{,}05\,P_d$ (regra do artigo de referência) ou $0{,}05\,\min(T_{p,d}, T_{p,b})$ (Wisdom, 2015), em que
+\begin{equation}
+    T_p = P \frac{(1-e)^{3/2}}{(1+e)^{1/2}}
+\end{equation}
+é o tempo de pericentro de um planeta de período $P$ e excentricidade $e$. A função \texttt{simular} monta o sistema (planetas coplanares, $\varpi_d = 0$, $\varpi_b = \pi$, ambos no pericentro), inicializa o MEGNO, integra por $N_{\mathrm{orb}}$ órbitas de Proxima b e lê os elementos orbitais a cada \texttt{AMOSTRA\_RES} órbitas. Para movimento regular, $\langle Y \rangle \to 2$. Se um corpo ultrapassa $20\,\mathrm{ua}$, a exceção \texttt{rebound.Escape} é capturada e atribui-se $\langle Y \rangle = 10$.
+
+\begin{lstlisting}[caption={Regras do passo de integração.}]
+def tempo_pericentro(P, e):
+    return P * (1.0 - e)**1.5 / np.sqrt(1.0 + e)
+def passo_integracao(P_d, P_b, e_d, e_b, regra):
+    if regra == 'artigo':
+        return 0.05 * P_d
+    if regra == 'pericentro':
+        return 0.05 * min(tempo_pericentro(P_d, e_d), tempo_pericentro(P_b, e_b))
+    raise ValueError(regra)
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Integração de cada ponto da grade de excentricidades.}]
+def simular(e_d, e_b, sem, regra=None):
+    regra = PASSO if regra is None else regra
+    sim = rebound.Simulation()
+    sim.integrator = 'whfast'
+    sim.ri_whfast.safe_mode = False
+    sim.add(m=M_ESTRELA)
+    sim.add(m=M_D, a=A_D, e=e_d, inc=0., Omega=0., pomega=0.)
+    sim.add(m=M_B, a=A_B, e=e_b, inc=0., Omega=np.pi, pomega=np.pi, M=ANOMALIA_MEDIA_B or 0.)
+
+    P_d, P_b = sim.particles[1].P, sim.particles[2].P
+    R0 = P_b / P_d
+    sim.dt = passo_integracao(P_d, P_b, e_d, e_b, regra)
+    sim.move_to_com()
+    sim.init_megno(seed=int(sem))
+    sim.exit_max_distance = 20.
+
+    t_fim = N_ORB * P_b
+    S = np.empty((int(np.ceil(N_ORB / AMOSTRA_RES)) + 2, 7))
+    n = k = 0
+    try:
+        while sim.t < t_fim:
+            k += 1
+            sim.integrate(min(k * AMOSTRA_RES * P_b, t_fim), exact_finish_time=False)
+            p = sim.particles
+            od = p[1].calculate_orbit(primary=p[0])
+            ob = p[2].calculate_orbit(primary=p[0])
+            S[n] = (sim.t / P_b, od.l, ob.l, od.pomega, ob.pomega, od.e, ob.e)
+            n += 1
+        Y, ejetou = sim.calculate_megno(), False
+    except rebound.Escape:
+        Y, ejetou = 10., True
+
+    S = S[:n]
+    res = {} if ejetou else analisar_ressonancia(*S[:, :5].T, R0)
+    return dict(Y=Y, ejetou=ejetou, R0=R0, emax_d=S[:, 5].max(), emax_b=S[:, 6].max(), **res)
+\end{lstlisting}
+
+\section{Varredura paralela e classificação}
+
+A varredura calcula os pontos ainda ausentes do arquivo CSV em paralelo, em ordem aleatória, e grava cada resultado assim que termina, o que permite retomar o cálculo após uma interrupção. Cada nó é classificado em regular ($1{,}0$), caótico ($0{,}5$) ou instável ($0{,}0$, ejeção). O código implementa o critério simétrico dos autores, $|\langle Y \rangle - 2| \le 0{,}01$, e o critério unilateral, $0 \le \langle Y \rangle \le 2{,}01$, que não classifica como caóticas as órbitas regulares cujo $\langle Y \rangle$ converge para $2$ por baixo. As curvas de referência dos mapas são o cruzamento de órbitas, $e_b > 1 - (a_d/a_b)(1 + e_d)$, o critério de Hadden e Lithwick (2018) e a fronteira de Hill (Marchal e Bozis, 1982). Esta última compara $\beta = -2L^2 E\, M_{\mathrm{tot}}/[G^2 (m_0 m_1 + m_0 m_2 + m_1 m_2)^3]$, calculado no centro de massa com energia $E$ e momento angular $L$ das condições iniciais, com o valor crítico $\beta_{\mathrm{crit}}$ do problema de três corpos. Os pontos com $\beta/\beta_{\mathrm{crit}} < 1$ não têm estabilidade de Hill garantida, e a fronteira é o contorno $\beta/\beta_{\mathrm{crit}} = 1$.
+
+\begin{lstlisting}[caption={Varredura paralela com gravação incremental (versão resumida).}]
+def calcular_ponto(tarefa):
+    i, j = tarefa
+    e_d, e_b, sem = E_D_TODOS[i], E_B_TODOS[j], semente(i, j)
+    r = simular(e_d, e_b, sem)
+    if PASSO == 'artigo' and r['Y'] == 10. and REPETICAO != 'nenhuma':
+        r = simular(e_d, e_b, sem, regra='pericentro')
+    return dict(i=i, j=j, e_d=e_d, e_b=e_b, **r)
+def executar_varredura(tarefas, caminho, campos, n_proc):
+    feitos = ler_csv(caminho)
+    pendentes = [t for t in tarefas if t not in feitos]
+    np.random.default_rng(12345).shuffle(pendentes)
+    novo = not os.path.exists(caminho) or os.path.getsize(caminho) == 0
+    with open(caminho, 'a', newline='') as f:
+        w = csv.DictWriter(f, fieldnames=campos, extrasaction='ignore')
+        if novo:
+            w.writeheader()
+        with mp.get_context('fork').Pool(n_proc) as pool:
+            for linha in pool.imap_unordered(calcular_ponto, pendentes, chunksize=1):
+                w.writerow(linha); f.flush()
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Classificação dos pontos e curvas analíticas de referência.}]
+# criterio dos autores: |<Y> - 2| <= 0.01; unilateral: 0 <= <Y> <= 2.01
+tipo_aut = np.where(np.abs(Y - 2.) <= 1e-2, 1.0, np.where(Y == 10., 0.0, 0.5))
+tipo_uni = np.where(EJ == 1, 0.0, np.where((Y >= 0) & (Y <= 2.01), 1.0, 0.5))
+
+def eb_cruzamento(ed):
+    return 1. - A_D/A_B * (1. + ed)
+
+def eb_hadden_lithwick(ed):
+    mu = (0.26 + 1.07) * M_TERRA / 0.12
+    return (A_B/A_D - 1.) * np.exp(-2.2 * mu**(1/3) * (A_B/(A_B - A_D))**(4/3)) - ed
+\end{lstlisting}
+
+\begin{lstlisting}[caption={Razão de Hill $\beta/\beta_{\mathrm{crit}}$ (versão simplificada); a fronteira é o contorno \texttt{HILL} $= 1$.}]
+def razao_hill(ed, eb):
+    """beta/beta_crit (Marchal e Bozis, 1982). Valores < 1: fora da fronteira de Hill."""
+    m0, m1, m2 = M_ESTRELA, M_D, M_B
+    ed, eb = np.broadcast_arrays(np.asarray(ed, float), np.asarray(eb, float))
+    r1, r2 = A_D*(1 - ed), A_B*(1 - eb)               # ambos no pericentro (G = 1)
+    v1 = np.sqrt((m0 + m1)*(1 + ed)/r1)
+    v2 = np.sqrt((m0 + m2)*(1 + eb)/r2)
+    x1, x2, vy1, vy2 = r1, -r2, v1, -v2               # d em +x, b em -x
+    M = m0 + m1 + m2
+    xcm, vy0 = (m1*x1 + m2*x2)/M, -(m1*vy1 + m2*vy2)/M  # centro de massa e estrela
+    L = (-m0*xcm*vy0 + m1*(x1 - xcm)*(vy1 + vy0) + m2*(x2 - xcm)*(vy2 + vy0))
+    K = 0.5*(m0*vy0**2 + m1*(vy1 + vy0)**2 + m2*(vy2 + vy0)**2)
+    U = -(m0*m1/r1 + m0*m2/r2 + m1*m2/(r1 + r2))
+    beta = -2*L**2*(K + U)*M/(m0*m1 + m0*m2 + m1*m2)**3
+    crit = (1 + 3**(4/3)*m1*m2/(m0**(2/3)*(m1 + m2)**(4/3))
+            - m1*m2*(11*m1 + 7*m2)/(3*m0*(m1 + m2)**2))
+    return beta/crit
+
+ED_H, EB_H = np.linspace(0.009, 0.9, 400), np.linspace(0., 0.9, 400)
+HILL = razao_hill(*np.meshgrid(ED_H, EB_H, indexing='ij'))
+\end{lstlisting}
+
+\section{Detecção da ressonância 11:5}
+
+Para a ressonância $p{:}q$ ($11{:}5$, ordem $o = p - q = 6$) analisam-se os ângulos
+\begin{equation}
+    \phi_k = p\lambda_b - q\lambda_d - k\varpi_b - (o - k)\varpi_d, \qquad k = 0, \dots, o,
+\end{equation}
+em que $\lambda$ é a longitude média e $\varpi$ a longitude do pericentro. Um ponto está preso à comensurabilidade se a razão média dos movimentos médios $\bar{R}$, obtida por ajuste linear das longitudes desenroladas, satisfaz $|\bar{R}/(p/q) - 1| < 0{,}1\,|R_0/(p/q) - 1|$, em que $R_0 = P_b/P_d$ é a razão inicial. O travamento exige ponto preso e menos de uma volta líquida de algum $\phi_k$. A libração estrita exige ainda semiamplitude menor que $170^\circ$ e ao menos dois ciclos completos.
+
+\begin{lstlisting}[caption={Desenrolamento das longitudes e análise dos ângulos ressonantes.}]
+def _desenrolar(lam, t, n0):
+    """Desenrola a longitude usando a fase prevista n0*dt entre leituras."""
+    d = np.diff(lam); prev = n0 * np.diff(t)
+    d = prev + (d - prev + np.pi) % (2*np.pi) - np.pi
+    return np.concatenate([[lam[0]], lam[0] + np.cumsum(d)])
+
+def analisar_ressonancia(t, lam_d, lam_b, pom_d, pom_b, R0):
+    if len(t) < 20:
+        return dict(trav=False, preso=False, libra=False, k=-1, voltas=np.nan, amp=np.nan, ciclos=0., Rbar=np.nan)
+    Ld = _desenrolar(lam_d, t, 2*np.pi*R0)
+    Lb = _desenrolar(lam_b, t, 2*np.pi)
+    Rbar = np.polyfit(t, Ld, 1)[0] / np.polyfit(t, Lb, 1)[0]
+    alvo = P_RES / Q_RES
+    preso = abs(Rbar / alvo - 1) < 0.1 * abs(R0 / alvo - 1)
+    melhor = None
+    for k in range(ORDEM + 1):
+        phi = P_RES*lam_b - Q_RES*lam_d - k*pom_b - (ORDEM - k)*pom_d
+        u = np.unwrap(phi)
+        voltas = (u[-1] - u[0]) / (2*np.pi)
+        if melhor is None or abs(voltas) < abs(melhor[1]):
+            melhor = (k, voltas, phi)
+    k, voltas, phi = melhor
+    centro = np.angle(np.mean(np.exp(1j*phi)))
+    desvio = (phi - centro + np.pi) % (2*np.pi) - np.pi
+    amp = np.degrees(0.5 * (desvio.max() - desvio.min()))
+    ciclos = np.count_nonzero(np.diff(np.sign(desvio)) != 0) / 2
+    trav = bool(preso and abs(voltas) < 1)
+    return dict(trav=trav, preso=bool(preso), libra=bool(trav and amp < 170 and ciclos >= 2),
+                k=k, voltas=voltas, amp=amp, ciclos=ciclos, Rbar=Rbar)
+\end{lstlisting}
